@@ -1,5 +1,6 @@
-import { Activity, BarChart3 } from "lucide-react";
+import { Activity, BarChart3, ImageDown } from "lucide-react";
 import { coordKey } from "../rl/engine";
+import { downloadComparePng } from "../rl/plotExport";
 import type { BenchmarkEntry, HyperParams, MapConfig } from "../types/rl";
 
 // Action index mapping: 0=UP, 1=DOWN, 2=RIGHT, 3=LEFT
@@ -80,9 +81,19 @@ export function CompareView({
           <h1>Compare learning behavior.</h1>
           <p>Same environment. Same seed. Three different paths to convergence.</p>
         </div>
-        <button type="button" className="run-benchmark" disabled={!reachable} onClick={onRunBenchmark}>
-          <BarChart3 size={17} /> RUN BENCHMARK
-        </button>
+        <div className="subview-actions">
+          <button
+            type="button"
+            className="export-png-btn"
+            disabled={entries.length === 0}
+            onClick={() => downloadComparePng(mapConfig, params, entries)}
+          >
+            <ImageDown size={15} /> DOWNLOAD PNG
+          </button>
+          <button type="button" className="run-benchmark" disabled={!reachable} onClick={onRunBenchmark}>
+            <BarChart3 size={17} /> RUN BENCHMARK
+          </button>
+        </div>
       </div>
 
       <div className="summary-strip">

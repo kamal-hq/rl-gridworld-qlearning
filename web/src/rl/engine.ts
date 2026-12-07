@@ -1,4 +1,4 @@
-import type { Algorithm, BenchmarkEntry, Coord, HyperParams, MapConfig } from "../types/rl";
+import type { Algorithm, BenchmarkEntry, Coord, HyperParams, MapConfig, QSnapshot } from "../types/rl";
 
 // Action indices match Python GridWorld: 0=UP, 1=DOWN, 2=RIGHT, 3=LEFT
 const ACTION_DELTAS: Record<number, Coord> = {
@@ -212,6 +212,8 @@ export interface AgentInstance {
   updateSarsa(s: number, a: number, r: number, s2: number, a2: number, done: boolean): void;
   decayEpsilon(): void;
   getQ(): number[][];
+  getSnapshot(): QSnapshot;
+  loadSnapshot(snap: QSnapshot): void;
   getValues(): number[];
   getPolicy(): number[];
   reset(initialEpsilon: number): void;
@@ -303,6 +305,24 @@ export function createAgent(
         return q1.map((row) => [...row]);
       }
       return q1.map((row, s) => row.map((v, a) => (v + q2[s][a]) / 2));
+    },
+    getSnapshot(): QSnapshot {
+      return {
+        q1: q1.map((row) => [...row]),
+        q2: q2.map((row) => [...row]),
+        epsilon,
+      };
+    },
+    loadSnapshot(snap: QSnapshot): void {
+      if (Array.isArray(snap.q1) && snap.q1.length === nStates) {
+        q1 = snap.q1.map((row) => (Array.isArray(row) && row.length === 4 ? [...row] : [0, 0, 0, 0]));
+      }
+      if (Array.isArray(snap.q2) && snap.q2.length === nStates) {
+        q2 = snap.q2.map((row) => (Array.isArray(row) && row.length === 4 ? [...row] : [0, 0, 0, 0]));
+      }
+      if (typeof snap.epsilon === "number" && Number.isFinite(snap.epsilon)) {
+        epsilon = snap.epsilon;
+      }
     },
     getValues(): number[] {
       return Array.from({ length: nStates }, (_, s) => Math.max(...combinedRow(s)));

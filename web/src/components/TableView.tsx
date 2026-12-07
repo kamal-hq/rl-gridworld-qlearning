@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Braces, FileDown, Search } from "lucide-react";
+import { Braces, FileDown, ImageDown, Search } from "lucide-react";
 import { coordKey } from "../rl/engine";
 import type { Algorithm, CellKind, MapConfig } from "../types/rl";
 
@@ -46,11 +46,13 @@ export function TableView({
   mapConfig,
   qTable,
   rewards,
+  onDownloadReportPng,
 }: {
   algorithm: Algorithm;
   mapConfig: MapConfig;
   qTable: number[][];
   rewards: number[];
+  onDownloadReportPng?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const obstacleSet = new Set(mapConfig.obstacles.map(([r, c]) => coordKey(r, c)));
@@ -123,6 +125,11 @@ export function TableView({
           <p>Inspect learned utility estimates for every state-action pair in {mapConfig.label}.</p>
         </div>
         <div className="export-buttons">
+          {onDownloadReportPng && (
+            <button type="button" disabled={rewards.length === 0} onClick={onDownloadReportPng}>
+              <ImageDown size={15} /> REPORT PNG
+            </button>
+          )}
           <button type="button" onClick={handleExportQ}>
             <FileDown size={15} /> Q-TABLE CSV
           </button>

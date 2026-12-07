@@ -13,10 +13,13 @@ import {
   Flag,
   Gauge,
   Grid3X3,
+  History,
+  ImageDown,
   Pause,
   Play,
   RefreshCcw,
   RotateCcw,
+  Save,
   ShieldAlert,
   Sparkles,
   Square,
@@ -42,7 +45,17 @@ import {
   SeededRng,
   type AgentInstance,
 } from "./rl/engine";
+import { downloadPolicyHeatmapPng, downloadTrainingReportPng } from "./rl/plotExport";
+import {
+  appendRunHistory,
+  clearRunHistory,
+  deleteRunHistory,
+  loadActiveSession,
+  loadRunHistory,
+  saveActiveSession,
+} from "./rl/storage";
 import type {
+  ActiveSessionSnapshot,
   Algorithm,
   ArrowStyle,
   BenchmarkEntry,
@@ -51,6 +64,7 @@ import type {
   HeatmapMode,
   HyperParams,
   MapConfig,
+  SavedRun,
   Tool,
 } from "./types/rl";
 
@@ -161,11 +175,22 @@ function heatmapColor(mode: HeatmapMode, norm: number): string | undefined {
 }
 
 export default function App() {
+  const initialSessionRef = useRef<ActiveSessionSnapshot | null | undefined>(undefined);
+  if (initialSessionRef.current === undefined) {
+    initialSessionRef.current = loadActiveSession();
+  }
+  const initialSession = initialSessionRef.current;
+
   const [tab, setTab] = useState<"Playground" | "Compare" | "Q-Table & Math" | "Guide & Docs">("Playground");
-  const [presetIndex, setPresetIndex] = useState<number>(1);
-  const [mapConfig, setMapConfig] = useState<MapConfig>(PRESET_MAPS[1]);
-  const [algorithm, setAlgorithm] = useState<Algorithm>("Q-Learning");
-  const [params, setParams] = useState<HyperParams>({ ...DEFAULT_HYPERPARAMS, episodes: PRESET_MAPS[1].episodes });
+  const [presetIndex, setPresetIndex] = useState<number>(() => initialSession?.presetIndex ?? 1);
+  const [mapConfig, setMapConfig] = useState<MapConfig>(() => initialSession?.mapConfig ?? PRESET_MAPS[1]);
+  const [algorithm, setAlgorithm] = useState<Algorithm>(() => initialSession?.algorithm ?? "Q-Learning");
+  const [params, setParams] = useState<HyperParams>(
+    () => initialSession?.params ?? { ...DEFAULT_HYPERPARAMS, episodes: PRESET_MAPS[1].episodes },
+  );
+  const [targetEpisodes, setTargetEpisodes] = useState<number>(
+    () => initialSession?.targetEpisodes ?? initialSession?.params.episodes ?? PRESET_MAPS[1].episodes,
+  );
   const [tool, setTool] = useState<Tool>("Inspect");
   const [portalDraft, setPortalDraft] = useState<Coord | null>(null);
   const [selectedState, setSelectedState] = useState<number>(0);
@@ -176,22 +201,30 @@ export default function App() {
   const [speed, setSpeed] = useState<number>(12);
 
   const [running, setRunning] = useState<boolean>(false);
-  const [rewards, setRewards] = useState<number[]>([]);
-  const [qTable, setQTable] = useState<number[][]>(() =>
-    Array.from({ length: PRESET_MAPS[1].rows * PRESET_MAPS[1].cols }, () => [0, 0, 0, 0]),
+  const [rewards, setRewards] = useState<number[]>(() => initialSession?.rewards ?? []);
+  const [stepsHistory, setStepsHistory] = useState<number[]>(() => initialSession?.stepsHistory ?? []);
+  const [epsilonHistory, setEpsilonHistory] = useState<number[]>(() => initialSession?.epsilonHistory ?? []);
+  const [qTable, setQTable] = useState<number[][]>(() => {
+    const cfg = initialSession?.mapConfig ?? PRESET_MAPS[1];
+    return Array.from({ length: cfg.rows * cfg.cols }, () => [0, 0, 0, 0]);
+  });
+  const [epsilonNow, setEpsilonNow] = useState<number>(
+    () => initialSession?.qSnapshot.epsilon ?? DEFAULT_HYPERPARAMS.epsilon,
   );
-  const [epsilonNow, setEpsilonNow] = useState<number>(DEFAULT_HYPERPARAMS.epsilon);
   const [greedyPath, setGreedyPath] = useState<Coord[]>([]);
   const [greedyReached, setGreedyReached] = useState<boolean>(false);
   const [greedySteps, setGreedySteps] = useState<number | null>(null);
   const [agentStepPos, setAgentStepPos] = useState<Coord | null>(null);
   const [watching, setWatching] = useState<boolean>(false);
 
+  const [runHistory, setRunHistory] = useState<SavedRun[]>(() => loadRunHistory());
   const [benchmarkEntries, setBenchmarkEntries] = useState<BenchmarkEntry[]>([]);
   const [toast, setToast] = useState<{ msg: string; tone: "ok" | "err" } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const simRef = useRef<{ env: GridWorldEnv; agent: AgentInstance } | null>(null);
+  const skipNextRebuildRef = useRef<boolean>(Boolean(initialSession));
+  const lastArchivedEpRef = useRef<number>(initialSession?.rewards.length ?? 0);
 
   const notify = useCallback((msg: string, tone: "ok" | "err" = "ok") => {
     setToast({ msg, tone });
@@ -208,38 +241,120 @@ export default function App() {
     return env.isGoalReachable();
   }, [mapConfig, params.slipProb, params.seed]);
 
+  const persistActiveSession = useCallback(
+    (nextRewards: number[], nextSteps: number[], nextEps: number[], nextTarget: number) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      saveActiveSession({
+        presetIndex,
+        mapConfig,
+        algorithm,
+        params,
+        targetEpisodes: nextTarget,
+        rewards: nextRewards,
+        stepsHistory: nextSteps,
+        epsilonHistory: nextEps,
+        qSnapshot: sim.agent.getSnapshot(),
+      });
+    },
+    [presetIndex, mapConfig, algorithm, params],
+  );
+
+  const archiveCurrentRun = useCallback(
+    (
+      overrideRewards?: number[],
+      overrideSteps?: number[],
+      overrideEps?: number[],
+      silent = false,
+    ): SavedRun | null => {
+      const sim = simRef.current;
+      const rewList = overrideRewards ?? rewards;
+      if (!sim || rewList.length === 0) return null;
+
+      const tail = rewList.slice(-20);
+      const mean20 = tail.length ? tail.reduce((a, b) => a + b, 0) / tail.length : 0;
+      const rollout = greedyRollout(sim.env, sim.agent);
+      const entry: SavedRun = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        mapLabel: mapConfig.label,
+        algorithm,
+        episodes: rewList.length,
+        meanLast20: mean20,
+        bestReward: Math.max(...rewList),
+        greedyReached: rollout.reachedGoal,
+        greedySteps: rollout.reachedGoal ? rollout.steps : null,
+        mapConfig,
+        params,
+        qSnapshot: sim.agent.getSnapshot(),
+        rewards: [...rewList],
+        stepsHistory: [...(overrideSteps ?? stepsHistory)],
+        epsilonHistory: [...(overrideEps ?? epsilonHistory)],
+      };
+      const updated = appendRunHistory(entry);
+      setRunHistory(updated);
+      lastArchivedEpRef.current = rewList.length;
+      if (!silent) notify(`Saved run (${rewList.length} ep) to browser history.`);
+      return entry;
+    },
+    [rewards, stepsHistory, epsilonHistory, mapConfig, algorithm, params, notify],
+  );
+
   const rebuildSimulation = useCallback(() => {
     const env = new GridWorldEnv(mapConfig, params.slipProb, params.seed);
     const rng = new SeededRng(params.seed);
     const agent = createAgent(algorithm, env.nStates, params, rng);
     simRef.current = { env, agent };
+    lastArchivedEpRef.current = 0;
     setRunning(false);
     setWatching(false);
     setAgentStepPos(null);
+    setTargetEpisodes(params.episodes);
     setRewards([]);
+    setStepsHistory([]);
+    setEpsilonHistory([]);
     setQTable(agent.getQ());
     setEpsilonNow(agent.epsilon);
     setGreedyPath([]);
     setGreedyReached(false);
     setGreedySteps(null);
-  }, [algorithm, mapConfig, params]);
+    saveActiveSession({
+      presetIndex,
+      mapConfig,
+      algorithm,
+      params,
+      targetEpisodes: params.episodes,
+      rewards: [],
+      stepsHistory: [],
+      epsilonHistory: [],
+      qSnapshot: agent.getSnapshot(),
+    });
+  }, [algorithm, mapConfig, params, presetIndex]);
 
   useEffect(() => {
+    if (skipNextRebuildRef.current) {
+      skipNextRebuildRef.current = false;
+      const saved = initialSessionRef.current;
+      const env = new GridWorldEnv(mapConfig, params.slipProb, params.seed);
+      const rng = new SeededRng(params.seed);
+      const agent = createAgent(algorithm, env.nStates, params, rng);
+      if (saved && saved.qSnapshot) {
+        agent.loadSnapshot(saved.qSnapshot);
+      }
+      simRef.current = { env, agent };
+      setQTable(agent.getQ());
+      setEpsilonNow(agent.epsilon);
+      const rollout = greedyRollout(env, agent);
+      setGreedyPath(rollout.reachedGoal ? rollout.path : []);
+      setGreedyReached(rollout.reachedGoal);
+      setGreedySteps(rollout.reachedGoal ? rollout.steps : null);
+      setSelectedState((prev) => Math.min(prev, mapConfig.rows * mapConfig.cols - 1));
+      initialSessionRef.current = null;
+      return;
+    }
     rebuildSimulation();
     setSelectedState((prev) => Math.min(prev, mapConfig.rows * mapConfig.cols - 1));
-  }, [rebuildSimulation, mapConfig.rows, mapConfig.cols]);
-
-  const syncFromSim = useCallback((newRewards: number[]) => {
-    const sim = simRef.current;
-    if (!sim) return;
-    setQTable(sim.agent.getQ());
-    setEpsilonNow(sim.agent.epsilon);
-    setRewards(newRewards);
-    const rollout = greedyRollout(sim.env, sim.agent);
-    setGreedyPath(rollout.reachedGoal ? rollout.path : []);
-    setGreedyReached(rollout.reachedGoal);
-    setGreedySteps(rollout.reachedGoal ? rollout.steps : null);
-  }, []);
+  }, [rebuildSimulation, algorithm, mapConfig, params]);
 
   const stepEpisodes = useCallback(
     (count: number) => {
@@ -250,31 +365,55 @@ export default function App() {
       }
       const sim = simRef.current;
       if (!sim) return;
-      const added: number[] = [];
+      const addedRew: number[] = [];
+      const addedSteps: number[] = [];
+      const addedEps: number[] = [];
       for (let i = 0; i < count; i++) {
         const res = runOneEpisode(sim.env, sim.agent);
-        added.push(res.reward);
+        addedRew.push(res.reward);
+        addedSteps.push(res.steps);
+        addedEps.push(sim.agent.epsilon);
       }
-      setRewards((prev) => {
-        const next = [...prev, ...added];
-        if (next.length >= params.episodes) {
-          setRunning(false);
-        }
-        return next;
-      });
+      const nextRew = [...rewards, ...addedRew];
+      const nextSteps = [...stepsHistory, ...addedSteps];
+      const nextEps = [...epsilonHistory, ...addedEps];
+
+      setRewards(nextRew);
+      setStepsHistory(nextSteps);
+      setEpsilonHistory(nextEps);
       setQTable(sim.agent.getQ());
       setEpsilonNow(sim.agent.epsilon);
       const rollout = greedyRollout(sim.env, sim.agent);
       setGreedyPath(rollout.reachedGoal ? rollout.path : []);
       setGreedyReached(rollout.reachedGoal);
       setGreedySteps(rollout.reachedGoal ? rollout.steps : null);
+
+      const effectiveTarget = Math.max(targetEpisodes, nextRew.length >= targetEpisodes && !running ? nextRew.length : targetEpisodes);
+      if (nextRew.length >= targetEpisodes && running) {
+        setRunning(false);
+        if (lastArchivedEpRef.current !== nextRew.length) {
+          archiveCurrentRun(nextRew, nextSteps, nextEps, true);
+          notify(`Completed ${nextRew.length} episodes — progress saved locally.`);
+        }
+      }
+      persistActiveSession(nextRew, nextSteps, nextEps, effectiveTarget);
     },
-    [notify, params.episodes, reachable],
+    [
+      reachable,
+      notify,
+      rewards,
+      stepsHistory,
+      epsilonHistory,
+      targetEpisodes,
+      running,
+      archiveCurrentRun,
+      persistActiveSession,
+    ],
   );
 
   useEffect(() => {
     if (!running) return;
-    if (rewards.length >= params.episodes) {
+    if (rewards.length >= targetEpisodes) {
       setRunning(false);
       return;
     }
@@ -284,7 +423,7 @@ export default function App() {
       stepEpisodes(batch);
     }, delayMs);
     return () => window.clearInterval(id);
-  }, [running, speed, rewards.length, params.episodes, stepEpisodes]);
+  }, [running, speed, rewards.length, targetEpisodes, stepEpisodes]);
 
   // Watch Optimal Path animation
   useEffect(() => {
@@ -333,6 +472,90 @@ export default function App() {
     setMapConfig(p);
     setPortalDraft(null);
     setParams((prev) => ({ ...prev, episodes: p.episodes, slipProb: p.slip_prob }));
+  };
+
+  const handleContinueOrTrain = () => {
+    if (!reachable) return;
+    if (!running && rewards.length >= targetEpisodes) {
+      const nextTarget = rewards.length + params.episodes;
+      setTargetEpisodes(nextTarget);
+      setRunning(true);
+      notify(`Continuing Q-learning on existing Q-table for +${params.episodes} episodes.`);
+    } else {
+      setRunning((r) => !r);
+    }
+  };
+
+  const handleRetrainFresh = () => {
+    if (rewards.length > 0 && lastArchivedEpRef.current !== rewards.length) {
+      archiveCurrentRun(undefined, undefined, undefined, true);
+    }
+    rebuildSimulation();
+    notify("Previous run archived. Fresh Q-table ready.");
+  };
+
+  const handleResumeRun = (run: SavedRun) => {
+    skipNextRebuildRef.current = true;
+    const matchIdx = PRESET_MAPS.findIndex((p) => p.name === run.mapConfig.name);
+    initialSessionRef.current = {
+      presetIndex: matchIdx,
+      mapConfig: run.mapConfig,
+      algorithm: run.algorithm,
+      params: run.params,
+      targetEpisodes: run.episodes,
+      rewards: run.rewards,
+      stepsHistory: run.stepsHistory,
+      epsilonHistory: run.epsilonHistory,
+      qSnapshot: run.qSnapshot,
+    };
+    setPresetIndex(matchIdx);
+    setMapConfig(run.mapConfig);
+    setAlgorithm(run.algorithm);
+    setParams(run.params);
+    setTargetEpisodes(run.episodes);
+    setRewards(run.rewards);
+    setStepsHistory(run.stepsHistory);
+    setEpsilonHistory(run.epsilonHistory);
+    lastArchivedEpRef.current = run.episodes;
+    saveActiveSession(initialSessionRef.current);
+    notify(`Restored ${run.algorithm} on ${run.mapLabel} (${run.episodes} ep).`);
+  };
+
+  const handleDownloadCurrentReportPng = () => {
+    if (rewards.length === 0) return;
+    downloadTrainingReportPng({
+      mapConfig,
+      algorithm,
+      params,
+      qTable,
+      rewards,
+      stepsHistory,
+      epsilonHistory,
+      greedyPath,
+      greedyReached,
+      greedySteps,
+    });
+    notify("Downloaded Matplotlib training report PNG.");
+  };
+
+  const handleDownloadSavedRunPng = (run: SavedRun) => {
+    const env = new GridWorldEnv(run.mapConfig, run.params.slipProb, run.params.seed);
+    const agent = createAgent(run.algorithm, env.nStates, run.params, new SeededRng(run.params.seed));
+    agent.loadSnapshot(run.qSnapshot);
+    const rollout = greedyRollout(env, agent);
+    downloadTrainingReportPng({
+      mapConfig: run.mapConfig,
+      algorithm: run.algorithm,
+      params: run.params,
+      qTable: agent.getQ(),
+      rewards: run.rewards,
+      stepsHistory: run.stepsHistory,
+      epsilonHistory: run.epsilonHistory,
+      greedyPath: rollout.reachedGoal ? rollout.path : [],
+      greedyReached: rollout.reachedGoal,
+      greedySteps: rollout.reachedGoal ? rollout.steps : null,
+    });
+    notify("Downloaded Matplotlib report PNG for saved run.");
   };
 
   const changeGridSize = (rows: number, cols: number) => {
@@ -843,16 +1066,14 @@ export default function App() {
                   type="button"
                   className="train"
                   disabled={!reachable}
-                  onClick={() => {
-                    if (!running && rewards.length >= params.episodes) {
-                      rebuildSimulation();
-                      window.setTimeout(() => setRunning(true), 0);
-                    } else {
-                      setRunning((r) => !r);
-                    }
-                  }}
+                  onClick={handleContinueOrTrain}
                 >
-                  {running ? <Pause size={16} /> : <Play size={16} />} {running ? "PAUSE" : "TRAIN"}
+                  {running ? <Pause size={16} /> : <Play size={16} />}{" "}
+                  {running
+                    ? "PAUSE"
+                    : rewards.length >= targetEpisodes && rewards.length > 0
+                      ? `CONTINUE +${params.episodes}`
+                      : "TRAIN"}
                 </button>
                 <button type="button" disabled={running || !reachable} onClick={() => stepEpisodes(1)}>
                   STEP +1
@@ -878,15 +1099,20 @@ export default function App() {
                     onChange={(e) => setSpeed(Number(e.target.value))}
                   />
                 </label>
-                <button type="button" className="reset" onClick={rebuildSimulation}>
-                  <RefreshCcw size={14} /> RESET Q
+                <button
+                  type="button"
+                  className="reset"
+                  title="Archive current run (if trained) and start fresh"
+                  onClick={handleRetrainFresh}
+                >
+                  <RefreshCcw size={14} /> RETRAIN FRESH
                 </button>
               </div>
               <div className="metrics">
                 <div>
                   <span>EPISODE</span>
                   <strong>
-                    {rewards.length} / {params.episodes}
+                    {rewards.length} / {targetEpisodes}
                   </strong>
                 </div>
                 <div>
@@ -908,6 +1134,67 @@ export default function App() {
                   <strong>{greedyReached && greedySteps !== null ? greedySteps : "Not converged"}</strong>
                 </div>
               </div>
+            </div>
+
+            <div className="run-archive">
+              <div className="run-archive-head">
+                <div>
+                  <strong>BROWSER RUN ARCHIVE ({runHistory.length})</strong>
+                  <span>Training progress persists locally — resume any saved Q-table or export Matplotlib charts.</span>
+                </div>
+                <div className="run-archive-actions">
+                  <button type="button" disabled={rewards.length === 0} onClick={() => archiveCurrentRun()}>
+                    <Save size={12} /> SAVE RUN
+                  </button>
+                  <button
+                    type="button"
+                    disabled={runHistory.length === 0}
+                    onClick={() => {
+                      setRunHistory(clearRunHistory());
+                      notify("Cleared saved run history.");
+                    }}
+                  >
+                    <Trash2 size={12} /> CLEAR
+                  </button>
+                </div>
+              </div>
+              {runHistory.length === 0 ? (
+                <div className="run-empty">
+                  Complete a training run or click “Save Run” to keep Q-table snapshots ready across browser reloads.
+                </div>
+              ) : (
+                <div className="run-list">
+                  {runHistory.map((run) => (
+                    <div className="run-row" key={run.id}>
+                      <div className="run-meta">
+                        <b>
+                          {run.mapLabel} · {run.algorithm}
+                        </b>
+                        <small>
+                          {run.episodes} ep · Mean/20 {run.meanLast20.toFixed(2)} ·{" "}
+                          {run.greedyReached && run.greedySteps !== null ? `${run.greedySteps} steps` : "Not converged"} ·{" "}
+                          {run.createdAt}
+                        </small>
+                      </div>
+                      <div className="run-actions">
+                        <button type="button" className="resume-btn" onClick={() => handleResumeRun(run)}>
+                          <History size={12} /> RESUME
+                        </button>
+                        <button type="button" onClick={() => handleDownloadSavedRunPng(run)} title="Download Matplotlib Report PNG">
+                          <ImageDown size={12} /> PNG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRunHistory(deleteRunHistory(run.id))}
+                          title="Delete saved run"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
 
@@ -1055,8 +1342,23 @@ export default function App() {
               <LiveSparkline rewards={rewards} />
               <div className="chart-labels">
                 <span>EP 0</span>
-                <span>EP {Math.round(params.episodes / 2)}</span>
-                <span>EP {params.episodes}</span>
+                <span>EP {Math.round(targetEpisodes / 2)}</span>
+                <span>EP {targetEpisodes}</span>
+              </div>
+              <div className="chart-export-row">
+                <button type="button" disabled={rewards.length === 0} onClick={handleDownloadCurrentReportPng}>
+                  <ImageDown size={13} /> REPORT PNG
+                </button>
+                <button
+                  type="button"
+                  disabled={rewards.length === 0}
+                  onClick={() => {
+                    downloadPolicyHeatmapPng(mapConfig, algorithm, qTable, greedyPath, rewards.length);
+                    notify("Downloaded Matplotlib heatmap PNG.");
+                  }}
+                >
+                  <ImageDown size={13} /> HEATMAP PNG
+                </button>
               </div>
             </div>
           </aside>
@@ -1074,7 +1376,13 @@ export default function App() {
       )}
 
       {tab === "Q-Table & Math" && (
-        <TableView algorithm={algorithm} mapConfig={mapConfig} qTable={qTable} rewards={rewards} />
+        <TableView
+          algorithm={algorithm}
+          mapConfig={mapConfig}
+          qTable={qTable}
+          rewards={rewards}
+          onDownloadReportPng={handleDownloadCurrentReportPng}
+        />
       )}
 
       {tab === "Guide & Docs" && (

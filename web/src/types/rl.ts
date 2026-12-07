@@ -58,3 +58,39 @@ export interface BenchmarkEntry {
   reachedGoal: boolean;
   hazardHits: number;
 }
+
+export interface QSnapshot {
+  q1: number[][];
+  q2: number[][];
+  epsilon: number;
+}
+
+export interface SavedRun {
+  id: string;
+  createdAt: string;
+  mapLabel: string;
+  algorithm: Algorithm;
+  episodes: number;
+  meanLast20: number;
+  bestReward: number;
+  greedyReached: boolean;
+  greedySteps: number | null;
+  mapConfig: MapConfig;
+  params: HyperParams;
+  qSnapshot: QSnapshot;
+  rewards: number[];
+  stepsHistory: number[];
+  epsilonHistory: number[];
+}
+
+export interface ActiveSessionSnapshot {
+  presetIndex: number;
+  mapConfig: MapConfig;
+  algorithm: Algorithm;
+  params: HyperParams;
+  targetEpisodes: number;
+  rewards: number[];
+  stepsHistory: number[];
+  epsilonHistory: number[];
+  qSnapshot: QSnapshot;
+}
