@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BookOpen,
   ChevronDown,
   CirclePlay,
   Download,
@@ -25,6 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import { CompareView } from "./components/CompareView";
+import { GuideView } from "./components/GuideView";
 import { TableView } from "./components/TableView";
 import { DEFAULT_HYPERPARAMS, PRESET_MAPS } from "./data/presets";
 import {
@@ -159,7 +161,7 @@ function heatmapColor(mode: HeatmapMode, norm: number): string | undefined {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<"Playground" | "Compare" | "Q-Table & Math">("Playground");
+  const [tab, setTab] = useState<"Playground" | "Compare" | "Q-Table & Math" | "Guide & Docs">("Playground");
   const [presetIndex, setPresetIndex] = useState<number>(1);
   const [mapConfig, setMapConfig] = useState<MapConfig>(PRESET_MAPS[1]);
   const [algorithm, setAlgorithm] = useState<Algorithm>("Q-Learning");
@@ -547,7 +549,7 @@ export default function App() {
         </div>
 
         <nav className="tabs">
-          {(["Playground", "Compare", "Q-Table & Math"] as const).map((item, i) => (
+          {(["Playground", "Compare", "Q-Table & Math", "Guide & Docs"] as const).map((item, i) => (
             <button
               type="button"
               className={tab === item ? "active" : ""}
@@ -555,6 +557,7 @@ export default function App() {
               onClick={() => setTab(item)}
             >
               <span>0{i + 1}</span>
+              {item === "Guide & Docs" && <BookOpen size={13} />}
               {item}
             </button>
           ))}
@@ -1072,6 +1075,19 @@ export default function App() {
 
       {tab === "Q-Table & Math" && (
         <TableView algorithm={algorithm} mapConfig={mapConfig} qTable={qTable} rewards={rewards} />
+      )}
+
+      {tab === "Guide & Docs" && (
+        <GuideView
+          onOpenPortalPlayground={() => {
+            selectPreset(1);
+            setTab("Playground");
+          }}
+          onOpenCliffBenchmark={() => {
+            selectPreset(3);
+            setTab("Compare");
+          }}
+        />
       )}
 
       {toast && (
