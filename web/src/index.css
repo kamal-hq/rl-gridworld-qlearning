@@ -212,3 +212,34 @@
 @media (max-width: 620px) {
   .knob-grid, .workflow-steps, .concept-pills, .legend-grid { grid-template-columns: 1fr; }
 }
+
+.studio-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
+  background: rgba(8,10,10,.96);
+  color: #626963;
+  font: 9px "DM Mono", monospace;
+}
+.studio-footer div { display: flex; gap: 14px; }
+.studio-footer button { border: 0; background: none; padding: 0; color: #8c9690; font: 9px "DM Mono", monospace; }
+.studio-footer button:hover { color: var(--lime); }
+.rl-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 18px; background: rgba(0,0,0,.78); backdrop-filter: blur(8px); }
+.rl-legal-modal { width: min(560px, 100%); max-height: 88vh; overflow: auto; border: 1px solid #2b332e; border-radius: 10px; background: #0c100e; padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.65); }
+.rl-legal-modal header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.rl-legal-modal header h2 { margin: 5px 0 0; font-size: 18px; }
+.rl-legal-modal header button { border: 1px solid var(--line); background: #121614; color: #9fa6a0; width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; }
+.rl-legal-tabs { display: flex; gap: 8px; margin: 14px 0; }
+.rl-legal-tabs button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: #101412; color: #8c9690; font: 600 10px "DM Mono", monospace; }
+.rl-legal-tabs button.active { border-color: var(--lime); background: #192110; color: var(--lime); }
+.rl-legal-copy h4 { margin: 14px 0 5px; font-size: 12px; color: #e6ece7; }
+.rl-legal-copy p { margin: 0 0 8px; font-size: 11px; line-height: 1.65; color: #9aa39d; }
+.rl-legal-copy code { padding: 1px 5px; border-radius: 4px; background: #151b18; color: var(--lime); font-family: "DM Mono", monospace; font-size: 10px; }
+.rl-legal-callout { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #303d22; border-radius: 7px; background: #11180d; color: var(--lime) !important; font-weight: 600; }
+.rl-legal-actions { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rl-danger-btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 13px; border: 1px solid #6b2922; border-radius: 6px; background: #1c0f0e; color: #ff8e83; font: 600 10px "DM Mono", monospace; }
+.rl-danger-btn:hover { background: #291311; border-color: #ff6959; }

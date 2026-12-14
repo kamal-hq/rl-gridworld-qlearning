@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { CompareView } from "./components/CompareView";
 import { GuideView } from "./components/GuideView";
+import { LegalModal, type RlLegalTab } from "./components/LegalModal";
 import { TableView } from "./components/TableView";
 import { DEFAULT_HYPERPARAMS, PRESET_MAPS } from "./data/presets";
 import {
@@ -48,6 +49,7 @@ import {
 import { downloadPolicyHeatmapPng, downloadTrainingReportPng } from "./rl/plotExport";
 import {
   appendRunHistory,
+  clearActiveSession,
   clearRunHistory,
   deleteRunHistory,
   loadActiveSession,
@@ -219,6 +221,7 @@ export default function App() {
 
   const [runHistory, setRunHistory] = useState<SavedRun[]>(() => loadRunHistory());
   const [benchmarkEntries, setBenchmarkEntries] = useState<BenchmarkEntry[]>([]);
+  const [legalTab, setLegalTab] = useState<RlLegalTab | null>(null);
   const [toast, setToast] = useState<{ msg: string; tone: "ok" | "err" } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1401,6 +1404,36 @@ export default function App() {
           }}
         />
       )}
+
+      {legalTab && (
+        <LegalModal
+          tab={legalTab}
+          onSwitchTab={setLegalTab}
+          onClearAllData={() => {
+            clearActiveSession();
+            setRunHistory(clearRunHistory());
+            rebuildSimulation();
+            setLegalTab(null);
+            notify("Cleared local Q-tables, session progress, and saved runs.");
+          }}
+          onClose={() => setLegalTab(null)}
+        />
+      )}
+
+      <footer className="studio-footer">
+        <span>GRIDWORLD RL STUDIO · CLIENT-SIDE SIMULATION</span>
+        <div>
+          <button type="button" onClick={() => setLegalTab("privacy")}>
+            Privacy Policy
+          </button>
+          <button type="button" onClick={() => setLegalTab("terms")}>
+            Terms of Service
+          </button>
+          <button type="button" onClick={() => setLegalTab("privacy")}>
+            Clear Local Data
+          </button>
+        </div>
+      </footer>
 
       {toast && (
         <div className={`rl-toast ${toast.tone === "err" ? "err" : ""}`} role="status">
