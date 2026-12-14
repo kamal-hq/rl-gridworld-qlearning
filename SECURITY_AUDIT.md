@@ -15,7 +15,7 @@
 1. **Deploy with `web/vercel.json`:** Fixed the Vercel `cd web && npm install` Root Directory mismatch so deployments succeed whether Root Directory is set to `web` or `.`.
 2. **Apply Strict Security Headers:** Configured `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, and `Content-Security-Policy` in `web/vercel.json` and `vercel.json`.
 3. **Map JSON Size Guard Applied:** Capped uploaded map files at `512 KB` in `web/src/App.tsx:handleImportMap`.
-4. **Update `[CONTACT_EMAIL]` Placeholder:** Replace `[CONTACT_EMAIL]` in `web/src/components/LegalModal.tsx` with your preferred contact email before sharing publicly.
+4. **Contact Email Configured:** Privacy Policy & Terms of Service modal displays `muhammad.kamal.hq@gmail.com`.
 5. **Merge & Deploy on Vercel:** Merge `security-compliance-audit` -> `main`, push to GitHub, and redeploy.
 
 ---
@@ -60,8 +60,7 @@
 ---
 
 ## 5. Manual Actions Required
-1. Replace `[CONTACT_EMAIL]` in `web/src/components/LegalModal.tsx` (lines 60 & 79).
-2. Merge `security-compliance-audit` -> `main`, push to GitHub, and click **Redeploy** on Vercel.
+1. Redeploy on Vercel (`Root Directory = web`, `Framework = Vite`).
 
 ---
 

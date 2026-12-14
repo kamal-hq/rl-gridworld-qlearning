@@ -68,6 +68,4 @@ To deploy to **Vercel**, import this repository directly — [vercel.json](verce
 
 - [architecture.md](architecture.md) — Python + TypeScript dual-stack architecture
 - [design.md](design.md) — Environment mechanics, agent updates, and JSON interop
-- [rule.md](rule.md) — Engineering and verification rules
-- [phase_talk.md](phase_talk.md) — Phase history and roadmap
-- [memory.md](memory.md) — Verified baseline and quick commands
+- [SECURITY_AUDIT.md](SECURITY_AUDIT.md) — Application security and compliance audit report

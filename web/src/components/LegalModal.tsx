@@ -64,7 +64,7 @@ export function LegalModal({
             <h4>3. Children &amp; Data Deletion</h4>
             <p>
               Not knowingly directed at children under 13. You can permanently remove all saved Q-table snapshots from
-              this browser at any time below. Contact: <code>[CONTACT_EMAIL]</code>.
+              this browser at any time below. Contact: <code>muhammad.kamal.hq@gmail.com</code>.
             </p>
             <div className="rl-legal-actions">
               <button type="button" className="rl-danger-btn" onClick={onClearAllData}>
@@ -87,7 +87,7 @@ export function LegalModal({
             </p>
             <h4>3. Attribution &amp; Contact</h4>
             <p>
-              Built with React, TypeScript, Vite, and Lucide icons. Inquiries: <code>[CONTACT_EMAIL]</code>.
+              Built with React, TypeScript, Vite, and Lucide icons. Inquiries: <code>muhammad.kamal.hq@gmail.com</code>.
             </p>
           </div>
         )}
