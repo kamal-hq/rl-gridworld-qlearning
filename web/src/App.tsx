@@ -693,6 +693,10 @@ export default function App() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (file.size > 512 * 1024) {
+      notify("Map JSON file must be under 512 KB.", "err");
+      return;
+    }
     try {
       const text = await file.text();
       const imported = parseMapJson(text);
